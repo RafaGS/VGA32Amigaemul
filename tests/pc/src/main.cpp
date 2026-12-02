@@ -122,7 +122,7 @@ int main(int argc, char **argv)
     if (ramload_path) {   /* pre-carica chip ram DOPO il reset che l'azzera */
         FILE *rf = fopen(ramload_path, "rb");
         if (rf) { extern uint8_t chip_ram[];
-                  fread(chip_ram + (ramload_addr & 0x7FFFF), 1, 0x80000 - (ramload_addr & 0x7FFFF), rf);
+                  fread(chip_ram + (ramload_addr & CHIP_MASK), 1, CHIP_SIZE - (ramload_addr & CHIP_MASK), rf);
                   fclose(rf); }
     }
     cia_reset();
@@ -304,7 +304,7 @@ int main(int argc, char **argv)
 
     /* posizione del puntatore: decodifico i control word dello sprite 0
        (intuition li riscrive a ogni movimento; e' la verita' su dove sta) */
-    uint32_t sp0 = (((uint32_t)custom_get(0x120) << 16) | custom_get(0x122)) & 0x7FFFE;
+    uint32_t sp0 = (((uint32_t)custom_get(0x120) << 16) | custom_get(0x122)) & CHIP_MASK_EVEN;
     if (sp0) {
         uint16_t w0 = (uint16_t)(chip_ram[sp0] << 8 | chip_ram[sp0 + 1]);
         uint16_t w1 = (uint16_t)(chip_ram[sp0 + 2] << 8 | chip_ram[sp0 + 3]);
@@ -318,8 +318,8 @@ int main(int argc, char **argv)
 
     /* dump della catena copper: parte da COP1LC e segue gli strobe COPJMP
        (l'installazione della view in graphics 1.3 e' incatenata via COP2LC) */
-    uint32_t lc1 = ((uint32_t)custom_get(0x080) << 16 | custom_get(0x082)) & 0x7FFFE;
-    uint32_t lc2 = ((uint32_t)custom_get(0x084) << 16 | custom_get(0x086)) & 0x7FFFE;
+    uint32_t lc1 = ((uint32_t)custom_get(0x080) << 16 | custom_get(0x082)) & CHIP_MASK_EVEN;
+    uint32_t lc2 = ((uint32_t)custom_get(0x084) << 16 | custom_get(0x086)) & CHIP_MASK_EVEN;
     logmsg("[FINE] COP1LC=%06X COP2LC=%06X — catena copper:\n", lc1, lc2);
     uint32_t clp = lc1;
     int jumps = 0;
@@ -340,7 +340,7 @@ int main(int argc, char **argv)
                    (i2 & 1) ? "SKIP" : "WAIT", i1 >> 8, i1 & 0xFE, (i2 >> 8) & 0xFF);
             if (i1 == 0xFFFF && i2 == 0xFFFE) break;
         }
-        clp = (clp + 4) & 0x7FFFE;
+        clp = (clp + 4) & CHIP_MASK_EVEN;
     }
 
     /* mappa zone non-zero della chip RAM (granularita 4KB) */

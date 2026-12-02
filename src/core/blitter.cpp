@@ -22,11 +22,11 @@ long long blitter_ns(void) { return blit_total_ns; }
  * coûte un memw sur la cible). Résultats identiques : make testblitdiff. */
 static inline uint16_t rd16(uint32_t a)
 {
-    return __builtin_bswap16(*(const amiga_u16_t *)&chip_ram[a & 0x7FFFE]);
+    return __builtin_bswap16(*(const amiga_u16_t *)&chip_ram[a & CHIP_MASK_EVEN]);
 }
 static inline void wr16(uint32_t a, uint16_t v)
 {
-    wr_be16(&chip_ram[a & 0x7FFFE], v);
+    wr_be16(&chip_ram[a & CHIP_MASK_EVEN], v);
 }
 
 /* Portage VGA32 : minterm sans branchement. Les 8 bits de LF deviennent 8 masques (0 ou
@@ -81,7 +81,7 @@ static inline uint16_t fill_word(int mode, int *fc, uint16_t d)
 
 static uint32_t pt(uint32_t off_h)   /* puntatore 20 bit da coppia H/L */
 {
-    return (((uint32_t)custom_get(off_h) << 16) | custom_get(off_h + 2)) & 0x7FFFF;
+    return (((uint32_t)custom_get(off_h) << 16) | custom_get(off_h + 2)) & CHIP_MASK;
 }
 
 /* ---------------- area mode ---------------- */

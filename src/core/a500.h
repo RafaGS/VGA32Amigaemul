@@ -13,10 +13,45 @@
 #endif
 
 /* ---- memoria ---- */
-#define CHIP_SIZE 0x80000
 #define SLOW_BASE 0xC00000
 #define SLOW_SIZE 0x80000
 #define ROM_SIZE  0x40000   /* 256KB Kickstart 1.3 @ 0xFC0000 (mirror 0xF80000) */
+
+/* Portage VGA32 : modèle de machine. Par défaut A500 : slow RAM 512 Ko en $C00000. Avec
+ * -DVGA32_MODEL_A1000 (niveau 1) : pas de slow RAM, comme un A1000 (256 Ko de chip RAM d'origine
+ * + module d'extension frontal de 256 Ko = 512 Ko, ce que décode déjà CHIP_SIZE) ; la Fast RAM
+ * Zorro est absente par défaut (platform_esp32.h). Le WCS et la ROM d'amorçage sont du niveau 2. */
+#if defined(VGA32_MODEL_A1000_WCS)      /* niveau 2 : ROM d'amorçage 8 Ko + Kickstart en WCS (RAM) */
+#ifndef VGA32_MODEL_A1000
+#define VGA32_MODEL_A1000 1
+#endif
+#define VGA32_A1000_WCS 1
+#else
+#define VGA32_A1000_WCS 0
+#endif
+#ifdef VGA32_MODEL_A1000
+#define VGA32_HAS_SLOW_RAM 0
+#else
+#define VGA32_HAS_SLOW_RAM 1
+#endif
+
+/* Tamaño de la chip RAM en KB (256 o 512). Por defecto 512 (A500) y 256 en el modelo A1000 (el A1000
+ * de fábrica traía 256 KB; con el módulo de ampliación frontal eran 512 KB : -DVGA32_CHIP_KB=512).
+ * Todos los accesos de CPU y de DMA a chip_ram se enmascaran con CHIP_MASK (no hay otras máscaras
+ * de 512 KB en el código) ; por encima de CHIP_SIZE la RAM se repite (espejo), como en el hardware. */
+#ifndef VGA32_CHIP_KB
+#ifdef VGA32_MODEL_A1000
+#define VGA32_CHIP_KB 256
+#else
+#define VGA32_CHIP_KB 512
+#endif
+#endif
+#define CHIP_SIZE      (VGA32_CHIP_KB * 1024u)
+#define CHIP_MASK      (CHIP_SIZE - 1u)
+#define CHIP_MASK_EVEN (CHIP_MASK & ~1u)          /* direcciones de palabra (DMA de 16 bits) */
+#ifdef __cplusplus
+static_assert(VGA32_CHIP_KB == 256 || VGA32_CHIP_KB == 512, "VGA32_CHIP_KB debe ser 256 o 512");
+#endif
 
 #ifdef ARDUINO
 extern uint8_t *chip_ram;   // PSRAM
@@ -26,6 +61,20 @@ extern uint8_t chip_ram[CHIP_SIZE];
 extern uint8_t kick_rom[ROM_SIZE];
 #endif
 extern int     ovl;         /* 1 = ROM overlay a 0x000000 (stato di reset) */
+#if VGA32_A1000_WCS
+/* A1000 niveau 2 : kick_rom est le WCS (256 Ko de RAM en $FC0000) ; la ROM d'amorçage fait 8 Ko,
+ * répétée sur $F80000-$FBFFFF (et sur $000000 sous l'overlay). wcs_boot = 1 : ROM d'amorçage
+ * visible et WCS inscriptible (reset) ; une écriture dans $F80000-$FBFFFF le passe à 0 (WCS protégé,
+ * Kickstart visible aussi en $F80000). Le /RESET le remet à 1. */
+#define BOOTROM_SIZE 0x2000
+extern int wcs_boot;
+#ifdef ARDUINO
+extern uint8_t *boot_rom;           /* 64 Ko en PSRAM (8 Ko x 8), allouée par setup() */
+#else
+extern uint8_t boot_rom[0x10000];
+#endif
+void mem_set_bootrom(const uint8_t *src, uint32_t len);   /* copie les 8 premiers Ko, les répète x8 */
+#endif
 
 int  mem_load_rom(const char *path);
 void mem_reset(void);

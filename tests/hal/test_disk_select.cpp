@@ -75,6 +75,16 @@ int main(void)
     CHECK(press(&d, &t, &idx) == DS_SHOW && idx == 0);
     CHECK(ds_update(&d, t_press + DS_COMMIT_MS, 0, &idx) == DS_LOAD && idx == 0);
 
+    /* Lecteur vide au démarrage : aucune insertion sans appui, même avec un seul ADF. */
+    ds_init(&d, 1, -1);
+    t += DS_COMMIT_MS + 100;
+    CHECK(ds_update(&d, t, 0, &idx) == DS_NONE);
+    CHECK(ds_update(&d, t + DS_COMMIT_MS + DS_EMPTY_MS, 0, &idx) == DS_NONE);
+    t += DS_COMMIT_MS + DS_EMPTY_MS + 100;
+    CHECK(press(&d, &t, &idx) == DS_SHOW && idx == 0);
+    CHECK(ds_update(&d, t_press + DS_COMMIT_MS - 1, 0, &idx) == DS_NONE);
+    CHECK(ds_update(&d, t_press + DS_COMMIT_MS, 0, &idx) == DS_LOAD && idx == 0);
+
     /* 8. échec de chargement : ds_load_failed restaure le disque courant précédent */
     ds_init(&d, 3, 0);
     t += DS_COMMIT_MS + 100;

@@ -183,13 +183,13 @@ void video_color_diag_dump(void)
 
 static inline uint32_t chip_r16(uint32_t a)
 {
-    a &= 0x7FFFE;
+    a &= CHIP_MASK_EVEN;
     return (uint32_t)chip_ram[a] << 8 | chip_ram[a + 1];
 }
 
 void copper_vblank(void)
 {
-    cop_pc = ((uint32_t)custom_get(0x080) << 16 | custom_get(0x082)) & 0x7FFFE;
+    cop_pc = ((uint32_t)custom_get(0x080) << 16 | custom_get(0x082)) & CHIP_MASK_EVEN;
     cop_stopped = 0;
     cop_waiting = 0;
     cop_h_carry = 0;
@@ -198,7 +198,7 @@ void copper_vblank(void)
 void copper_jmp(int which)   /* strobe COPJMP1/2 */
 {
     uint32_t off = which == 1 ? 0x080 : 0x084;
-    cop_pc = ((uint32_t)custom_get(off) << 16 | custom_get(off + 2)) & 0x7FFFE;
+    cop_pc = ((uint32_t)custom_get(off) << 16 | custom_get(off + 2)) & CHIP_MASK_EVEN;
     cop_stopped = 0;
     cop_waiting = 0;
 }
@@ -277,7 +277,7 @@ void copper_run_line(void)
                 cop_stopped = 1;
                 return;
             }
-            cop_pc = (cop_pc + 4) & 0x7FFFE;
+            cop_pc = (cop_pc + 4) & CHIP_MASK_EVEN;
             if (coplog < 24) { logmsg("[COP] %06X MOVE %03X,%04X\n", cop_pc - 4, reg, ir2); coplog++; }
             if (!cop_defer(reg, ir2, h)) {
                 copper_writing = 1;
@@ -289,15 +289,15 @@ void copper_run_line(void)
             int ve = ((ir2 >> 8) & 0x7F) | 0x80;
             if (coplog < 24) { logmsg("[COP] %06X WAIT v=%02X ve=%02X\n", cop_pc, vp, ve); coplog++; }
             if (ir1 == 0xFFFF && ir2 == 0xFFFE) { cop_stopped = 1; return; } /* fine lista */
-            cop_pc = (cop_pc + 4) & 0x7FFFE;
+            cop_pc = (cop_pc + 4) & CHIP_MASK_EVEN;
             cop_wvp = vp; cop_wve = ve; cop_whp = ir1 & ir2 & 0xFE;
             if (!cop_wait_done(&h)) { cop_waiting = 1; return; }
         } else {                                   /* SKIP */
             int vp = (ir1 >> 8) & 0xFF;
             int ve = ((ir2 >> 8) & 0x7F) | 0x80;
             const int vb = vpos & ve, vt = vp & ve, hp = ir1 & ir2 & 0xFE;
-            cop_pc = (cop_pc + 4) & 0x7FFFE;
-            if (vb > vt || (vb == vt && h >= hp)) cop_pc = (cop_pc + 4) & 0x7FFFE;
+            cop_pc = (cop_pc + 4) & CHIP_MASK_EVEN;
+            if (vb > vt || (vb == vt && h >= hp)) cop_pc = (cop_pc + 4) & CHIP_MASK_EVEN;
         }
     }
     cop_stopped = 1;  /* guard scattato: lista degenere, fermo il copper */
@@ -319,14 +319,14 @@ static struct {
 } spr[8];
 
 static uint16_t spr_rd16(uint32_t a) {
-    a &= 0x7FFFE;
+    a &= CHIP_MASK_EVEN;
     return ((uint16_t)chip_ram[a] << 8) | chip_ram[a + 1];
 }
 
 void sprite_arm(int n)   /* chiamata al write di SPRxPTL */
 {
     uint32_t ph = custom_get(0x120 + n * 4), pl = custom_get(0x122 + n * 4);
-    spr[n].pc = (((uint32_t)ph << 16) | pl) & 0x7FFFE;
+    spr[n].pc = (((uint32_t)ph << 16) | pl) & CHIP_MASK_EVEN;
     spr[n].state = SPR_FETCH;
 }
 
@@ -588,12 +588,12 @@ static void denise_line(void)
         const int skip = 2 * (ddf_std - ddfstrt) / ddf_unit;   /* octets fetchés avant la fenêtre */
         uint8_t tmp[130];
         for (int p = 0; p < nplanes; p++) {
-            const uint32_t pt = bpl_pt[p] & 0x7FFFF;
-            if (skip >= 0 && skip + bytes_per_row <= fetch_bytes && pt + (uint32_t)fetch_bytes <= 0x80000) {
+            const uint32_t pt = bpl_pt[p] & CHIP_MASK;
+            if (skip >= 0 && skip + bytes_per_row <= fetch_bytes && pt + (uint32_t)fetch_bytes <= CHIP_SIZE) {
                 memcpy(line[p], &chip_ram[pt + (uint32_t)skip], bytes_per_row);   /* overscan : bloc PSRAM */
                 for (int k = 1; k <= LINE_PRE && k <= skip; k++) line[p][-k] = chip_ram[pt + (uint32_t)(skip - k)];
             } else {
-                for (int b = 0; b < fetch_bytes; b++) tmp[b] = chip_ram[(pt + (uint32_t)b) & 0x7FFFF];
+                for (int b = 0; b < fetch_bytes; b++) tmp[b] = chip_ram[(pt + (uint32_t)b) & CHIP_MASK];
                 for (int b = -LINE_PRE; b < bytes_per_row; b++) {
                     const int s = b + skip;
                     line[p][b] = (s >= 0 && s < fetch_bytes) ? tmp[s] : 0;
@@ -603,14 +603,14 @@ static void denise_line(void)
         }
     } else
     for (int p = 0; p < nplanes; p++) {
-        uint32_t pt = bpl_pt[p] & 0x7FFFF;
+        uint32_t pt = bpl_pt[p] & CHIP_MASK;
         /* lettura a BLOCCO invece che byte-per-byte: la PSRAM e' molto piu'
            veloce con memcpy che con tanti accessi singoli. Gestisco il wrap. */
-        if (pt + (uint32_t)bytes_per_row <= 0x80000) {
+        if (pt + (uint32_t)bytes_per_row <= CHIP_SIZE) {
             memcpy(line[p], &chip_ram[pt], bytes_per_row);
         } else {
             for (int b = 0; b < bytes_per_row; b++)
-                line[p][b] = chip_ram[(pt + (uint32_t)b) & 0x7FFFF];
+                line[p][b] = chip_ram[(pt + (uint32_t)b) & CHIP_MASK];
         }
         bpl_pt[p] = pt + (uint32_t)bytes_per_row + (uint32_t)(int16_t)custom_get((p & 1) ? 0x10A : 0x108);
     }   /* piani 1,3,5 (indice pari) -> BPL1MOD; 2,4,6 -> BPL2MOD */

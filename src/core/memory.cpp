@@ -1,5 +1,6 @@
 /* Mappa memoria A500 (24 bit):
  *   0x000000-0x07FFFF  Chip RAM 512KB   (ROM in overlay finché OVL=1)
+ *   0xC00000-0xC7FFFF  Slow RAM 512KB   (A500 ; absente avec VGA32_MODEL_A1000)
  *   0xBFD000-0xBFDF00  CIA-B (byte alto, indirizzi pari, reg = A8-A11)
  *   0xBFE001-0xBFEF01  CIA-A (byte basso, indirizzi dispari, reg = A8-A11)
  *   0xDFF000-0xDFF1FF  registri custom (word)
@@ -23,10 +24,26 @@ uint8_t *kick_rom = nullptr;   // 256KB in PSRAM (caricata in setup)
 #else
 uint8_t chip_ram[CHIP_SIZE] __attribute__((aligned(4)));   /* wr_be16 : écritures 16 bits */
 static uint8_t slow_ram_pc[SLOW_SIZE];   /* harnais PC (tests/pc) */
-uint8_t *slow_ram = slow_ram_pc;
+uint8_t *slow_ram = VGA32_HAS_SLOW_RAM ? slow_ram_pc : nullptr;   /* nullptr : pas de slow RAM (A1000) */
 uint8_t kick_rom[ROM_SIZE];
 #endif
 int ovl = 1;
+
+#if VGA32_A1000_WCS
+/* A1000 niveau 2. Image de 64 Ko (8 Ko x 8) pour que rd_page[] pointe sur une page entière. */
+#ifdef ARDUINO
+uint8_t *boot_rom = nullptr;   /* 64 Ko en PSRAM (allouée dans setup) */
+#else
+uint8_t boot_rom[0x10000] __attribute__((aligned(4)));
+#endif
+int wcs_boot = 1;
+
+void mem_set_bootrom(const uint8_t *src, uint32_t len)
+{
+    if (len < BOOTROM_SIZE) len = BOOTROM_SIZE;   /* appelant : toujours >= 8 Ko */
+    for (int i = 0; i < 8; i++) memcpy(&boot_rom[i * BOOTROM_SIZE], src, BOOTROM_SIZE);
+}
+#endif
 
 FILE *tracef = NULL;
 
@@ -55,6 +72,16 @@ int mem_load_rom(const char *path)
 {
     FILE *f = fopen(path, "rb");
     if (!f) { logmsg("ERRORE: impossibile aprire %s\n", path); return -1; }
+#if VGA32_A1000_WCS
+    /* A1000 niveau 2 : le fichier est la ROM d'amorçage (8 Ko utiles, souvent complétée à 64 Ko) ;
+     * le Kickstart viendra du disque (--disk), chargé par cette ROM dans le WCS. */
+    static uint8_t bb[0x10000];
+    size_t nb = fread(bb, 1, sizeof bb, f);
+    fclose(f);
+    if (nb < BOOTROM_SIZE) { logmsg("ERRORE: ROM d'amorcage trop courte (%zu < 8192)\n", nb); return -1; }
+    mem_set_bootrom(bb, (uint32_t)nb);
+    return 0;
+#endif
     size_t n = fread(kick_rom, 1, ROM_SIZE, f);
     fclose(f);
     if (n != ROM_SIZE) { logmsg("ERRORE: dimensione ROM %zu != 262144\n", n); return -1; }
@@ -75,11 +102,21 @@ void mem_map_update(void)
     for (int i = 0; i < 256; i++) rd_page[i] = nullptr;
     for (int p = 0; p < (int)(CHIP_DECODE >> 16); p++) {
         uint32_t o = ((uint32_t)p << 16) & (CHIP_SIZE - 1);
+#if VGA32_A1000_WCS
+        /* sous l'overlay : ROM d'amorçage (wcs_boot) ou, protégé, le WCS */
+        rd_page[p] = ovl ? (wcs_boot ? boot_rom : &kick_rom[o & (ROM_SIZE - 1)]) : &chip_ram[o];
+#else
         rd_page[p] = ovl ? &kick_rom[o & (ROM_SIZE - 1)] : &chip_ram[o];
+#endif
     }
     if (slow_ram)
         for (int p = 0; p < (int)(SLOW_SIZE >> 16); p++) rd_page[(SLOW_BASE >> 16) + p] = &slow_ram[p << 16];
-    for (int p = 0xF8; p < 0x100; p++) rd_page[p] = &kick_rom[(p << 16) & (ROM_SIZE - 1)];
+    for (int p = 0xF8; p < 0x100; p++) {
+#if VGA32_A1000_WCS
+        if (wcs_boot && p < 0xFC) { rd_page[p] = boot_rom; continue; }   /* ROM d'amorçage en $F80000-$FBFFFF */
+#endif
+        rd_page[p] = &kick_rom[(p << 16) & (ROM_SIZE - 1)];
+    }
 }
 
 void mem_reset(void)
@@ -90,6 +127,9 @@ void mem_reset(void)
     if (slow_ram) memset(slow_ram, 0, SLOW_SIZE);
     zorro_reset();     /* cartes d'extension non configurées : le Kickstart les reconfigure */
     ovl = 1;
+#if VGA32_A1000_WCS
+    wcs_boot = 1;      /* le WCS (kick_rom) n'est PAS effacé : il survit aux resets */
+#endif
     mem_map_update();
 }
 
@@ -103,6 +143,9 @@ static int reset_deferred = 0;
 static void reset_line(const char *src)
 {
     logmsg("[RESET] %s (PC=%06X)\n", src, m68k_get_reg(NULL, M68K_REG_PPC));
+#if VGA32_A1000_WCS
+    wcs_boot = 1;      /* /RESET : ROM d'amorçage de retour (cia_reset ci-dessous refait la table de pages) */
+#endif
     zorro_reset();
     cia_reset();
     drive_prb_write(0xFF);
@@ -148,6 +191,10 @@ static void unmapped(const char *op, uint32_t a)
      * MSM6242 en $DC0000 et son ancienne adresse $D80000 (SetClock, SysInfo), fin de chaîne
      * autoconfig en $E80000. Pas de RTC émulée : SetClock 1.3 ne gère pas les années 00-77. */
     if (page == 0xD8 || page == 0xDC || page == 0xE8) return;
+#if !VGA32_HAS_SLOW_RAM
+    /* A1000 : le Kickstart sonde $C00000-$D7FFFF (slow RAM) ; rien n'y répond, lecture 0 sans log */
+    if (page >= 0xC0 && page < 0xD8) return;
+#endif
     for (int i = 0; i < nseen; i++) if (seen[i] == page) return;
     if (nseen < 64) seen[nseen++] = page;
     logmsg("[MEM] %s non mappato: %06X (PC=%06X)\n", op, a,
@@ -184,6 +231,19 @@ static void write8(uint32_t a, uint8_t v)
         custom_write(a & 0x1FE, (uint16_t)v << 8 | v);
         return;
     }
+#if VGA32_A1000_WCS
+    if (a >= 0xF80000) {
+        if (!wcs_boot) return;                      /* WCS protégé : écritures ignorées */
+        if (a < 0xFC0000) {                         /* écriture dans la ROM d'amorçage : protège le WCS */
+            wcs_boot = 0;
+            mem_map_update();
+            logmsg("[WCS] protege en ecriture, ROM d'amorcage retiree (PC=%06X)\n", m68k_get_reg(NULL, M68K_REG_PPC));
+        } else {
+            kick_rom[a & (ROM_SIZE - 1)] = v;       /* WCS : RAM tant que non protégé */
+        }
+        return;
+    }
+#endif
     if (a >= 0xF80000) return;  /* ROM: scritture ignorate */
     if ((a & 0xFF0000) == ZORRO_CFG_BASE && zorro_cfg_write8(a, v)) return;
     unmapped("W8", a);
@@ -268,6 +328,12 @@ unsigned int m68k_read_disassembler_16(unsigned int a)
 {
     a &= 0xFFFFFE;
     if (a < CHIP_DECODE && !ovl) { a &= CHIP_SIZE - 1; return (unsigned)chip_ram[a] << 8 | chip_ram[a + 1]; }
+#if VGA32_A1000_WCS
+    if (wcs_boot && (ovl || (a >= 0xF80000 && a < 0xFC0000))) {
+        const uint8_t *b = &boot_rom[a & 0xFFFF];
+        return (unsigned)b[0] << 8 | b[1];
+    }
+#endif
     const uint8_t *p = &kick_rom[a & (ROM_SIZE - 1)];
     return (unsigned)p[0] << 8 | p[1];
 }

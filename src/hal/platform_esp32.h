@@ -99,11 +99,18 @@
  * Deux cartes de RAM ajoutées par le Kickstart à la liste mémoire, prises en PSRAM au boot. Taille
  * en Ko, puissance de 2 (64 à 8192) ; 0 = absente. Budget mesuré (2026-10-07) : 1 146 868 o libres
  * une fois tout alloué, +256 Ko avec la table de cycles Musashi réduite au 68000 -> 1024 + 256. */
+#if defined(VGA32_MODEL_A1000) || defined(VGA32_MODEL_A1000_WCS)   /* A1000 : pas de Zorro II (seulement le « sidecar ») */
+#define VGA32_FASTRAM_DEF   0
+#define VGA32_FASTRAM2_DEF  0
+#else
+#define VGA32_FASTRAM_DEF   1024
+#define VGA32_FASTRAM2_DEF  256
+#endif
 #ifndef VGA32_FASTRAM_KB
-#define VGA32_FASTRAM_KB   1024
+#define VGA32_FASTRAM_KB   VGA32_FASTRAM_DEF
 #endif
 #ifndef VGA32_FASTRAM2_KB
-#define VGA32_FASTRAM2_KB  256
+#define VGA32_FASTRAM2_KB  VGA32_FASTRAM2_DEF
 #endif
 
 /* ---- Validation d'une stratégie de contournement PSRAM (src/hal/psram_stress) ----

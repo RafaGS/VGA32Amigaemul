@@ -15,15 +15,21 @@ M68KCFG  = -DM68K_EMULATE_010=M68K_OPT_OFF -DM68K_EMULATE_020=M68K_OPT_OFF \
            '-DM68K_INSTRUCTION_CALLBACK(pc)=instr_hook(pc)'
 M68KDIR  = ../../third_party/musashi
 CFLAGS   = -O2 -I$(M68KDIR) -include src/hook_decl.h $(M68KCFG)
-CXXFLAGS = $(CFLAGS) -Wall -Wextra
+# Modelo : OBJ (carpeta de objetos), BIN (ejecutable) y MODEL (-D del modelo). El tamaño de la chip RAM
+# (CHIP_SIZE) depende del modelo y afecta a TODO el nucleo, asi que cada modelo se compila entero
+# en su propia carpeta ; los objetos de Musashi (independientes del modelo) se comparten.
+OBJ      ?= obj
+BIN      ?= a500
+MODEL    ?=
+CXXFLAGS = $(CFLAGS) -Wall -Wextra $(MODEL)
 CORE     = ../../src/core
 CORE_SRC = memory cia custom drive video blitter disk input paula
 MUSASHI  = obj/m68k/m68kcpu.o obj/m68k/m68kops.o obj/m68k/m68kdasm.o obj/m68k/softfloat/softfloat.o
 HAL      = ../../src/hal
-OBJS     = obj/main.o $(CORE_SRC:%=obj/%.o) obj/zorro.o obj/musashi_tables.o
+OBJS     = $(OBJ)/main.o $(CORE_SRC:%=$(OBJ)/%.o) $(OBJ)/zorro.o $(OBJ)/musashi_tables.o
 
-a500: $(OBJS) $(MUSASHI)
-	$(CXX) -o $@ $^
+$(BIN): $(OBJS) $(MUSASHI)
+	$(CXX) $(MODEL) -o $@ $^
 
 # drapeaux -D (M68KCFG) changés -> tout recompiler
 $(OBJS) $(MUSASHI): Makefile
@@ -33,22 +39,33 @@ obj/m68k/%.o: $(M68KDIR)/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
-obj/main.o: src/main.cpp $(CORE)/a500.h | obj
+$(OBJ)/main.o: src/main.cpp $(CORE)/a500.h | $(OBJ)
 	$(CXX) $(CXXFLAGS) -I$(CORE) -I$(HAL) -c -o $@ $<
 
-obj/%.o: $(CORE)/%.cpp $(CORE)/a500.h | obj
+$(OBJ)/%.o: $(CORE)/%.cpp $(CORE)/a500.h | $(OBJ)
 	$(CXX) $(CXXFLAGS) -I$(CORE) -I$(HAL) -c -o $@ $<
 
 # écritures des tables Musashi (compilées hors de la bibliothèque, voir le fichier)
-obj/musashi_tables.o: $(HAL)/musashi_tables.c | obj
+$(OBJ)/musashi_tables.o: $(HAL)/musashi_tables.c | $(OBJ)
 	$(CC) -O2 -c -o $@ $<
 
 # module pur de la couche HAL utilisé par le cœur (Fast RAM Zorro II, aucune carte sur PC)
-obj/zorro.o: $(HAL)/zorro.cpp $(HAL)/zorro.h | obj
+$(OBJ)/zorro.o: $(HAL)/zorro.cpp $(HAL)/zorro.h | $(OBJ)
 	$(CXX) $(CXXFLAGS) -I$(HAL) -c -o $@ $<
 
-obj:
-	mkdir -p obj
+$(OBJ):
+	mkdir -p $(OBJ)
+
+# Modelos Amiga 1000 : subprocesos make con su carpeta de objetos (solo desde el make principal).
+#  a1000    : modelo A1000 de nivel 1 (sin slow RAM, chip RAM 256 KB, Kickstart precargado)
+#  a1000wcs : A1000 fiel (ROM de arranque + WCS ; el fichero que se le pasa es la ROM de arranque)
+ifeq ($(BIN),a500)
+a1000: $(MUSASHI)
+	$(MAKE) --no-print-directory BIN=a1000 OBJ=obj-a1000 MODEL=-DVGA32_MODEL_A1000=1 a1000
+a1000wcs: $(MUSASHI)
+	$(MAKE) --no-print-directory BIN=a1000wcs OBJ=obj-a1000wcs MODEL=-DVGA32_MODEL_A1000_WCS=1 a1000wcs
+.PHONY: a1000 a1000wcs
+endif
 
 test: a500 test/testrom.bin
 	./a500 test/testrom.bin 2 --trace 12
@@ -57,9 +74,9 @@ test/testrom.bin: test/mkrom.py
 	python3 test/mkrom.py $@
 
 clean:
-	rm -rf a500 obj tjoy tdisk tcia tpaula tpaulairq tblitdiff test_blit.bin tdenise tdenisemodes test_denise.ppm test_denise_modes.ppm test/testrom.bin
+	rm -rf a500 a1000 a1000wcs obj obj-a1000 obj-a1000wcs tjoy tdisk tcia tpaula tpaulairq tblitdiff test_blit.bin tdenise tdenisemodes test_denise.ppm test_denise_modes.ppm test/testrom.bin
 
-.PHONY: test testvideo testblit testboot testmfm testregs testsysreset clean
+.PHONY: test testvideo testblit testboot testmfm testregs testsysreset testslowram testa1000 testa1000wcs testchipram testchipram256 clean
 
 testvideo: a500
 	python3 test/mkrom_video.py test/testrom_video.bin
@@ -163,6 +180,34 @@ testsysreset: a500
 	python3 test/mkrom_sysreset.py test/testrom_sysreset.bin
 	./a500 test/testrom_sysreset.bin 3 --sysreset 1 --ramdump sysreset.ram > /dev/null
 	python3 test/check_sysreset.py sysreset.ram
+
+# sonde de la slow RAM : présente sur A500, absente sur A1000 (niveau 1)
+testslowram: a500
+	python3 test/mkrom_slowram.py test/testrom_slowram.bin
+	./a500 test/testrom_slowram.bin 2 --ramdump slowram.ram > /dev/null
+	python3 test/check_slowram.py slowram.ram a500
+
+testa1000: a1000
+	python3 test/mkrom_slowram.py test/testrom_slowram.bin
+	./a1000 test/testrom_slowram.bin 2 --ramdump slowram_a1000.ram > /dev/null
+	python3 test/check_slowram.py slowram_a1000.ram a1000
+
+# A1000 niveau 2 : ROM d'amorçage synthétique, protection du WCS par écriture en $F80000, /RESET
+testa1000wcs: a1000wcs
+	python3 test/mkrom_a1000wcs.py test/testrom_a1000wcs.bin
+	./a1000wcs test/testrom_a1000wcs.bin 3 --ramdump a1000wcs.ram > /dev/null
+	python3 test/check_a1000wcs.py a1000wcs.ram
+
+# tamaño de la chip RAM : 512 KB en el A500, 256 KB en el A1000 (espejo cada 256 KB)
+testchipram: a500
+	python3 test/mkrom_chipram.py test/testrom_chipram.bin
+	./a500 test/testrom_chipram.bin 2 --ramdump chipram.ram > /dev/null
+	python3 test/check_chipram.py chipram.ram 512
+
+testchipram256: a1000
+	python3 test/mkrom_chipram.py test/testrom_chipram.bin
+	./a1000 test/testrom_chipram.bin 2 --ramdump chipram256.ram > /dev/null
+	python3 test/check_chipram.py chipram256.ram 256
 
 testreset: a500
 	python3 test/mkrom_reset.py test/testrom_reset.bin

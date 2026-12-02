@@ -2,6 +2,7 @@
 # Générés par tools/ depuis VOS fichiers légaux (Kickstart ROM, ADF).
 assets/kick_rom.h
 assets/wb_adf.h
+assets/a1000_boot.h
 *.rom
 *.adf
 *.A500

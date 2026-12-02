@@ -1,4 +1,4 @@
-# pio_kickslopstart.py — extra_script PlatformIO (pre:) des envs ttgo-vga32-kss* :
+# pio_kickslopstart.py — extra_script PlatformIO (pre:) des envs ttgo-vga32-kss* et ttgo-vga32-a500 :
 # récupère la dernière release KickSlopStart à chaque build et fait passer build/kss/
 # AVANT assets/ dans le chemin d'inclusion, pour que "kick_rom.h" désigne la ROM libre
 # sans écraser l'en-tête Kickstart 1.3 de l'utilisateur.

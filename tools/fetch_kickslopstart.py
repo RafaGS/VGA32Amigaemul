@@ -8,7 +8,7 @@ Usage:
 
 Sortie (défaut : build/kss/, git-ignoré) :
     KickSlopStart.rom   la ROM (utilisable par tests/pc/a500)
-    kick_rom.h          en-tête embarqué par les envs ttgo-vga32-kss*
+    kick_rom.h          en-tête embarqué par les envs ttgo-vga32-kss* et ttgo-vga32-a500
     VERSION             tag + SHA-256 de la ROM en place
 
 Sans réseau (ou API GitHub limitée), la ROM déjà en cache est conservée : le build ne

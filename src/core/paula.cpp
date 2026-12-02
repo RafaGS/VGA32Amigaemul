@@ -134,7 +134,7 @@ static void man_next(int c)
 
 static uint16_t chip_word(uint32_t a)
 {
-    a &= 0x7FFFE;
+    a &= CHIP_MASK_EVEN;
     return ((uint16_t)chip_ram[a] << 8) | chip_ram[a + 1];
 }
 
@@ -165,7 +165,7 @@ void paula_set_dma(uint16_t dmacon)
     for (int c = 0; c < 4; c++) {
         int on = (newmask >> c) & 1;
         if (on && !((audio_on >> c) & 1)) {   /* canale appena attivato: ricarica */
-            ch[c].cur = ch[c].lc & 0x7FFFF;
+            ch[c].cur = ch[c].lc & CHIP_MASK;
             ch[c].wordcnt = ch[c].len;
             ch[c].percnt = ch[c].per;
             ch[c].hi = 0;
@@ -190,13 +190,13 @@ void paula_set_dma(uint16_t dmacon)
 
 static int8_t fetch_sample(int c)
 {
-    uint32_t a = ch[c].cur & 0x7FFFE;
+    uint32_t a = ch[c].cur & CHIP_MASK_EVEN;
     uint16_t w = ((uint16_t)chip_ram[a] << 8) | chip_ram[a + 1];
     int8_t s = ch[c].hi ? (int8_t)(w & 0xFF) : (int8_t)(w >> 8);
     if (ch[c].hi) {                    /* consumata la word: avanza */
         ch[c].cur += 2;
         if (--ch[c].wordcnt == 0) {     /* fine campione: loop */
-            ch[c].cur = ch[c].lc & 0x7FFFF;
+            ch[c].cur = ch[c].lc & CHIP_MASK;
             ch[c].wordcnt = ch[c].len;
             irq_pend |= 1 << c;         /* portage VGA32 : rechargement = début de bloc (HRM) */
         }

@@ -46,7 +46,13 @@ extern "C" {
 }
 
 /* headers generes depuis VOS fichiers (git-ignores, dans assets/) */
+#if VGA32_A1000_WCS
+#include "a1000_boot.h"      /* a1000_boot_rom[] (8 Ko) : ROM d'amorcage de l'A1000 ; le Kickstart vient du disque */
+#define FLASH_PROBE_ROM a1000_boot_rom
+#else
 #include "kick_rom.h"        /* kickstart_rom[] (== ROM_SIZE) */
+#define FLASH_PROBE_ROM kickstart_rom
+#endif
 #if VGA32_EMBED_ADF
 #include "wb_adf.h"          /* WB_ADF_SIZE, wb_adf_comp[], WB_ADF_COMP_SIZE */
 #endif
@@ -62,6 +68,20 @@ void cia_tod_vsync(void);
 /* ---- chargement Kickstart depuis l'en-tete embarque ---- */
 static bool load_kickstart(void)
 {
+#if VGA32_A1000_WCS
+    /* A1000 niveau 2 : la ROM d'amorcage (8 Ko) va dans boot_rom ; kick_rom est le WCS, vide a la mise
+     * sous tension (la ROM le charge depuis une disquette Kickstart puis le protege). */
+    if (sizeof(a1000_boot_rom) != BOOTROM_SIZE) {
+        Serial.printf("ERREUR: header ROM d'amorcage %d octets != %d\n",
+                      (int)sizeof(a1000_boot_rom), (int)BOOTROM_SIZE);
+        return false;
+    }
+    memset(kick_rom, 0, ROM_SIZE);
+    mem_set_bootrom(a1000_boot_rom, sizeof(a1000_boot_rom));
+    Serial.printf("ROM d'amorcage A1000 chargee depuis header: %d octets (WCS %d Ko vide)\n",
+                  (int)BOOTROM_SIZE, (int)(ROM_SIZE / 1024));
+    return true;
+#else
     if (sizeof(kickstart_rom) != ROM_SIZE) {
         Serial.printf("ERREUR: header ROM %d octets != %d\n",
                       (int)sizeof(kickstart_rom), (int)ROM_SIZE);
@@ -70,6 +90,7 @@ static bool load_kickstart(void)
     memcpy(kick_rom, kickstart_rom, ROM_SIZE);
     Serial.printf("Kickstart charge depuis header: %d octets\n", (int)ROM_SIZE);
     return true;
+#endif
 }
 
 #if VGA32_EMBED_ADF
@@ -91,8 +112,12 @@ static bool load_workbench(int *sd_idx)
     uint8_t *dst = drive_alloc_adf();
     if (!dst) { Serial.println("ERREUR: alloc ADF echouee"); return false; }
 
-    /* 1. priorite a la carte SD : disquette echangeable sans reflasher */
     sdcard_init();
+#if VGA32_A1000_WCS
+    Serial.println("[A1000] DF0 vide : choisir la disquette Kickstart avec K1");
+    return false;
+#else
+    /* 1. priorite a la carte SD : disquette echangeable sans reflasher */
     int i = sdcard_adf_find(VGA32_ADF_FILENAME);
     if (i >= 0 && sdcard_read_adf(i, dst)) {
         drive_mount_ready();
@@ -121,6 +146,7 @@ static bool load_workbench(int *sd_idx)
     Serial.printf("[WB] %s absent/illisible sur la SD, pas d'ADF embarque -> invite disque "
                   "(IO36 : choisir un ADF de la SD)\n", VGA32_ADF_FILENAME);
     return false;
+#endif
 #endif
 }
 
@@ -264,13 +290,13 @@ static void psram_diag(const uint8_t *buf, size_t len)
                   (double)dl / (len / 32), (unsigned)acc);
     /* meme mesure sur la flash (Kickstart embarque, 256 Ko de rodata) : ~2x plus rapide en QIO
      * qu'en DIO, ce qui verifie le mode reellement actif (l'en-tete d'image reste DIO) */
-    const volatile uint32_t *f = (const volatile uint32_t *)kickstart_rom;
+    const volatile uint32_t *f = (const volatile uint32_t *)FLASH_PROBE_ROM;
     t = esp_timer_get_time();
-    for (size_t i = 0; i < sizeof(kickstart_rom) / 4; i++) acc += f[i];
+    for (size_t i = 0; i < sizeof(FLASH_PROBE_ROM) / 4; i++) acc += f[i];
     dt = esp_timer_get_time() - t;
     Serial.printf("[FLASH] lecture seq %u Ko : %lld us (%.1f Mo/s) (chk %08X)\n",
-                  (unsigned)(sizeof(kickstart_rom) / 1024), (long long)dt,
-                  dt > 0 ? (double)sizeof(kickstart_rom) / dt : 0.0, (unsigned)acc);
+                  (unsigned)(sizeof(FLASH_PROBE_ROM) / 1024), (long long)dt,
+                  dt > 0 ? (double)sizeof(FLASH_PROBE_ROM) / dt : 0.0, (unsigned)acc);
 }
 #endif
 
@@ -411,20 +437,32 @@ void setup(void)
 {
     Serial.begin(115200);
     delay(1500);
+#if VGA32_A1000_WCS
+    Serial.println("\n==== Amiga 1000 (ROM d'amorcage + WCS) sur TTGO VGA32 (FabGL) ====");
+#elif defined(VGA32_MODEL_A1000)
+    Serial.println("\n==== Amiga 1000 (niveau 1 : sans slow RAM) sur TTGO VGA32 (FabGL) ====");
+#else
     Serial.println("\n==== Amiga 500 sur TTGO VGA32 (FabGL) ====");
+#endif
     Serial.printf("CPU %d MHz, PSRAM libre %d Ko\n",
                   getCpuFrequencyMhz(), (int)(ESP.getFreePsram() / 1024));
 
     /* 1. RAM Amiga en PSRAM */
     chip_ram = (uint8_t *)heap_caps_malloc(CHIP_SIZE, MALLOC_CAP_SPIRAM);
+#if VGA32_HAS_SLOW_RAM
     slow_ram = (uint8_t *)heap_caps_malloc(SLOW_SIZE, MALLOC_CAP_SPIRAM);
+#endif
     kick_rom = (uint8_t *)heap_caps_malloc(ROM_SIZE,  MALLOC_CAP_SPIRAM);
-    if (!chip_ram || !slow_ram || !kick_rom) {
+#if VGA32_A1000_WCS
+    boot_rom = (uint8_t *)heap_caps_malloc(0x10000, MALLOC_CAP_SPIRAM);   /* ROM d'amorcage 8 Ko x 8 */
+    if (!boot_rom) { Serial.println("ERREUR: alloc PSRAM (ROM d'amorcage) echouee"); return; }
+#endif
+    if (!chip_ram || (VGA32_HAS_SLOW_RAM && !slow_ram) || !kick_rom) {
         Serial.println("ERREUR: alloc PSRAM echouee (PSRAM activee ?)");
         return;
     }
     memset(chip_ram, 0, CHIP_SIZE);
-    memset(slow_ram, 0, SLOW_SIZE);
+    if (slow_ram) memset(slow_ram, 0, SLOW_SIZE);
 #if VGA32_DEBUG
     psram_diag(chip_ram, CHIP_SIZE);
 #endif
@@ -451,7 +489,11 @@ void setup(void)
     drive_set_write_protect(!VGA32_DISK_WRITE);
     int boot_idx;
     if (!load_workbench(&boot_idx))
+#if VGA32_A1000_WCS
+        Serial.println("[A1000] Demarrage sans disquette dans DF0.");
+#else
         Serial.println("ATTENTION: pas de floppy, boot bloque a l'invite disque.");
+#endif
 
     /* 3. sortie VGA (FabGL) : fixe busiestCore/quietCore et branche denise_line_cb */
     video_vga_init();

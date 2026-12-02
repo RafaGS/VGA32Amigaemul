@@ -235,7 +235,7 @@ static int s_dma_wait;                /* DMA armé qui attend un sync ou un flux
 /* Portage VGA32 (docs/FLOPPY_SPEC.md §B4) : DSKPT avance de 2 octets par mot transféré */
 static void dskpt_advance(uint32_t pt, int len)
 {
-    const uint32_t np = (pt + 2u * (uint32_t)len) & 0x7FFFE;
+    const uint32_t np = (pt + 2u * (uint32_t)len) & CHIP_MASK_EVEN;
     custom_set_latch(0x020, (uint16_t)(np >> 16));
     custom_set_latch(0x022, (uint16_t)np);
 }
@@ -251,7 +251,7 @@ void disk_dsklen_write(uint16_t v)
     s_dma_wait = 0;
 
     int len = v & 0x3FFF;                                 /* in word       */
-    uint32_t pt = (((uint32_t)custom_get(0x020) << 16) | custom_get(0x022)) & 0x7FFFE;
+    uint32_t pt = (((uint32_t)custom_get(0x020) << 16) | custom_get(0x022)) & CHIP_MASK_EVEN;
     if (v & 0x4000) {                                     /* scrittura */
         /* Portage VGA32 (docs/FLOPPY_SPEC.md §E1-E3) : les mots de DSKPT remplacent ceux de la
          * piste à partir du mot sous la tête (DMA instantané), puis DSKBLK. Disque absent,
@@ -267,8 +267,8 @@ void disk_dsklen_write(uint16_t v)
         const uint32_t w = head_word();
         for (int k = 0; k < len; k++) {
             const uint32_t s = (w + (uint32_t)k) % REV_WORDS;
-            rev[2 * s]     = chip_ram[(pt + 2u * (uint32_t)k) & 0x7FFFF];
-            rev[2 * s + 1] = chip_ram[(pt + 2u * (uint32_t)k + 1u) & 0x7FFFF];
+            rev[2 * s]     = chip_ram[(pt + 2u * (uint32_t)k) & CHIP_MASK];
+            rev[2 * s + 1] = chip_ram[(pt + 2u * (uint32_t)k + 1u) & CHIP_MASK];
         }
         const int ok = track_commit(track);
         logmsg("[DSK] scrittura traccia %d: %d word, settori validi %03X%s\n", track, len, ok,
@@ -286,8 +286,8 @@ void disk_dsklen_write(uint16_t v)
             return;
         }
         for (int k = 0; k < len; k++) {
-            chip_ram[(pt + 2u * (uint32_t)k) & 0x7FFFF]      = 0;
-            chip_ram[(pt + 2u * (uint32_t)k + 1u) & 0x7FFFF] = 0;
+            chip_ram[(pt + 2u * (uint32_t)k) & CHIP_MASK]      = 0;
+            chip_ram[(pt + 2u * (uint32_t)k + 1u) & CHIP_MASK] = 0;
         }
         logmsg("[DSK] lettura senza disco/motore: %d word nulle -> %05X, DSKBLK\n", len, pt);
         dskpt_advance(pt, len);
@@ -313,8 +313,8 @@ void disk_dsklen_write(uint16_t v)
     }
     for (int k = 0; k < len; k++) {
         const uint32_t s = (w + (uint32_t)k) % REV_WORDS;
-        chip_ram[(pt + 2u * (uint32_t)k) & 0x7FFFF]      = rev[2 * s];
-        chip_ram[(pt + 2u * (uint32_t)k + 1u) & 0x7FFFF] = rev[2 * s + 1];
+        chip_ram[(pt + 2u * (uint32_t)k) & CHIP_MASK]      = rev[2 * s];
+        chip_ram[(pt + 2u * (uint32_t)k + 1u) & CHIP_MASK] = rev[2 * s + 1];
     }
     logmsg("[DSK] lettura traccia %d (cil %d lato %d): %d word -> %05X, DSKBLK\n",
            track, drive_track(), drive_side(), len, pt);
