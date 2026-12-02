@@ -11,6 +11,7 @@
 #include "fabgl.h"
 #include "input_ps2.h"
 #include "kbd_amiga.h"
+#include "disk_switch.h"
 #include "a500.h"
 
 #define MOUSE_STEP_MAX 100   /* delta souris max appliqué par trame (< 127) */
@@ -157,6 +158,11 @@ void input_ps2_poll(void)
     if (k) {
         fabgl::VirtualKeyItem item;
         while (k->virtualKeyAvailable() && k->getNextVirtualKey(&item, 0)) {
+            if (item.vk == fabgl::VK_PAUSE) {
+                /* Pause PS/2 n'émet pas de relâchement. */
+                if (item.down) disk_switch_key_press();
+                continue;
+            }
             uint8_t raw = vk_to_amiga(item.vk);
             if (raw != 0xFF)
                 kbd_amiga_push(raw, item.down);

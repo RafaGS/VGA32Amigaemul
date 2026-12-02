@@ -35,6 +35,9 @@ void ds_init(ds_t *d, int count, int cur);
  * DS_SHOW : afficher *idx (-1 = liste vide) ; DS_LOAD : charger *idx. */
 ds_action_t ds_update(ds_t *d, uint32_t now_ms, int down, int *idx);
 
+/* Appui ponctuel d'une autre entrée, sans modifier l'état du bouton physique. */
+ds_action_t ds_press(ds_t *d, uint32_t now_ms, int *idx);
+
 /* Le chargement demandé a échoué : le disque inséré redevient prev_cur. */
 void ds_load_failed(ds_t *d, int prev_cur);
 

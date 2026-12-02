@@ -16,12 +16,9 @@ void ds_init(ds_t *d, int count, int cur)
     d->any_press = 0;
 }
 
-ds_action_t ds_update(ds_t *d, uint32_t now_ms, int down, int *idx)
+ds_action_t ds_press(ds_t *d, uint32_t now_ms, int *idx)
 {
-    int edge = down && !d->prev_down;
-    d->prev_down = down;
-
-    if (edge && (!d->any_press || now_ms - d->last_press >= DS_DEBOUNCE_MS)) {
+    if (!d->any_press || now_ms - d->last_press >= DS_DEBOUNCE_MS) {
         d->any_press = 1;
         d->last_press = now_ms;
         if (d->count <= 0) { *idx = -1; return DS_SHOW; }
@@ -30,6 +27,18 @@ ds_action_t ds_update(ds_t *d, uint32_t now_ms, int down, int *idx)
         d->pending = 1;
         *idx = d->sel;
         return DS_SHOW;
+    }
+    return DS_NONE;
+}
+
+ds_action_t ds_update(ds_t *d, uint32_t now_ms, int down, int *idx)
+{
+    int edge = down && !d->prev_down;
+    d->prev_down = down;
+
+    if (edge) {
+        ds_action_t action = ds_press(d, now_ms, idx);
+        if (action != DS_NONE) return action;
     }
 
     if (d->pending && now_ms - d->last_press >= DS_COMMIT_MS) {

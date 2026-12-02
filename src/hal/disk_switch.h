@@ -12,6 +12,9 @@
  * À appeler dans setup(), après sdcard_init() et le montage du disque de boot. */
 void disk_switch_init(int cur);
 
+/* Appui ponctuel du clavier PS/2, appelé depuis emu_task. */
+void disk_switch_key_press(void);
+
 /* Lit le bouton, pilote l'OSD et les chargements. Une fois par trame, depuis emu_task. */
 void disk_switch_poll(void);
 

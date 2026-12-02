@@ -59,6 +59,13 @@ static void start_load(int idx)
     Serial.printf("[DSW] chargement DF0 <- %s\n", sdcard_adf_name(idx));
 }
 
+static void show_selection(int idx)
+{
+    Serial.printf("[DSW] selection %d (%s)\n", idx, idx < 0 ? "liste vide" : sdcard_adf_name(idx));
+    if (idx < 0) video_vga_osd_show("Aucun .adf sur la SD", VGA32_OSD_MS);
+    else         show_name("DF0: ", idx);
+}
+
 void disk_switch_init(int cur)
 {
     pinMode(VGA32_DISK_BTN_GPIO, INPUT);          /* pull-up 10K externe (R9) */
@@ -74,14 +81,18 @@ void disk_switch_init(int cur)
     }
 }
 
+void disk_switch_key_press(void)
+{
+    int idx;
+    if (ds_press(&s_ds, millis(), &idx) == DS_SHOW) show_selection(idx);
+}
+
 void disk_switch_poll(void)
 {
     int idx;
     switch (ds_update(&s_ds, millis(), digitalRead(VGA32_DISK_BTN_GPIO) == LOW, &idx)) {
     case DS_SHOW:
-        Serial.printf("[DSW] bouton -> selection %d (%s)\n", idx, idx < 0 ? "liste vide" : sdcard_adf_name(idx));
-        if (idx < 0) video_vga_osd_show("Aucun .adf sur la SD", VGA32_OSD_MS);
-        else         show_name("DF0: ", idx);
+        show_selection(idx);
         break;
     case DS_LOAD:
         if (s_busy) s_next = idx;                 /* enchaîné à la fin de la lecture */

@@ -75,6 +75,21 @@ int main(void)
     CHECK(press(&d, &t, &idx) == DS_SHOW && idx == 0);
     CHECK(ds_update(&d, t_press + DS_COMMIT_MS, 0, &idx) == DS_LOAD && idx == 0);
 
+    /* Pause est un événement ponctuel, même si K1 reste enfoncé. */
+    ds_init(&d, 3, -1);
+    t += DS_COMMIT_MS + 100;
+    CHECK(ds_update(&d, t, 1, &idx) == DS_SHOW && idx == 0);
+    CHECK(ds_press(&d, t + DS_DEBOUNCE_MS - 1, &idx) == DS_NONE);
+    CHECK(ds_press(&d, t + DS_DEBOUNCE_MS, &idx) == DS_SHOW && idx == 1);
+    CHECK(ds_update(&d, t + DS_DEBOUNCE_MS + 1, 1, &idx) == DS_NONE);
+    CHECK(ds_press(&d, t + 2 * DS_DEBOUNCE_MS, &idx) == DS_SHOW && idx == 2);
+    CHECK(ds_update(&d, t + 2 * DS_DEBOUNCE_MS + DS_COMMIT_MS - 1, 1, &idx) == DS_NONE);
+    CHECK(ds_update(&d, t + 2 * DS_DEBOUNCE_MS + DS_COMMIT_MS, 1, &idx) == DS_LOAD && idx == 2);
+
+    ds_init(&d, 0, -1);
+    CHECK(ds_press(&d, t, &idx) == DS_SHOW && idx == -1);
+    CHECK(ds_update(&d, t + DS_COMMIT_MS, 0, &idx) == DS_NONE);
+
     /* Lecteur vide au démarrage : aucune insertion sans appui, même avec un seul ADF. */
     ds_init(&d, 1, -1);
     t += DS_COMMIT_MS + 100;
